@@ -1,0 +1,302 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Sliding Puzzle Game</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        body {
+            font-family: 'Poppins', sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: #333;
+            margin: 0;
+            padding: 20px;
+        }
+        .mode-btn {
+            transition: all 0.3s ease;
+        }
+        .mode-btn:hover {
+            transform: scale(1.05);
+            box-shadow: 0 4px 8px rgba(0,0,0,0.2);
+        }
+        .controls {
+            margin-top: 20px;
+        }
+        .canvas-container {
+            position: relative;
+            margin: 20px auto;
+            width: 400px;
+            height: 400px;
+            border: 4px solid #fff;
+            border-radius: 10px;
+            overflow: hidden;
+            box-shadow: 0 8px 16px rgba(0,0,0,0.3);
+        }
+        .stats {
+            text-align: center;
+            margin: 10px 0;
+        }
+        .win-message {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            background: rgba(255, 255, 255, 0.9);
+            padding: 20px;
+            border-radius: 10px;
+            text-align: center;
+            display: none;
+            animation: fadeIn 1s ease;
+        }
+        @keyframes fadeIn {
+            from { opacity: 0; }
+            to { opacity: 1; }
+        }
+        svg {
+            width: 100%;
+            height: 100%;
+        }
+        .piece {
+            transition: all 0.3s ease;
+            cursor: pointer;
+        }
+        .piece.active {
+            transform: scale(0.95);
+        }
+    </style>
+</head>
+<body class="text-white">
+    <div class="container mx-auto max-w-4xl text-center">
+        <h1 class="text-4xl font-bold mb-4">Ultimate Sliding Puzzle Challenge</h1>
+        <p class="mb-6">Slide the pieces to arrange them in order. Choose your difficulty and beat your best time!</p>
+
+        <div class="mb-6">
+            <button class="mode-btn bg-green-500 hover:bg-green-600 text-white font-semibold py-2 px-4 rounded mode-select" data-mode="easy">Easy (3x3)</button>
+            <button class="mode-btn bg-yellow-500 hover:bg-yellow-600 text-white font-semibold py-2 px-4 rounded ml-4 mode-select" data-mode="medium">Medium (4x4)</button>
+            <button class="mode-btn bg-red-500 hover:bg-red-600 text-white font-semibold py-2 px-4 rounded ml-4 mode-select" data-mode="hard">Hard (5x5)</button>
+        </div>
+
+        <div class="controls bg-white bg-opacity-20 rounded-lg p-4">
+            <button id="start-btn" class="bg-blue-500 hover:bg-blue-600 text-white font-semibold py-2 px-4 rounded">Start Game</button>
+            <button id="reset-btn" class="bg-gray-500 hover:bg-gray-600 text-white font-semibold py-2 px-4 rounded ml-4" disabled>Reset</button>
+        </div>
+
+        <div class="stats">
+            <p id="timer">Time: 00:00</p>
+            <p id="moves">Moves: 0</p>
+            <p id="best-time">Best Time: --:-- (Easy)</p>
+        </div>
+
+        <div class="canvas-container">
+            <canvas id="puzzle-canvas" width="400" height="400" style="display: block;"></canvas>
+            <div id="win-message" class="win-message">
+                <h2 class="text-2xl font-bold">Congratulations! You Won!</h2>
+                <p>Your time: <span id="final-time"></span></p>
+                <p>Moves: <span id="final-moves"></span></p>
+                <button id="play-again" class="bg-green-500 hover:bg-green-600 text-white font-semibold py-2 px-4 rounded mt-4">Play Again</button>
+            </div>
+        </div>
+
+        <div class="instructions mt-6 text-left bg-white bg-opacity-10 rounded-lg p-4">
+            <h3 class="text-xl font-semibold mb-2">How to Play:</h3>
+            <ul class="list-disc list-inside">
+                <li>Select a difficulty mode to start.</li>
+                <li>Click the Start button to begin the timer and enable shuffling.</li>
+                <li>Slide pieces by clicking adjacent ones to move them into the empty spot.</li>
+                <li>Arrange the puzzle pieces in numerical order (1-8 for easy, etc.).</li>
+                <li>Try to solve it with fewer moves and in the shortest time possible.</li>
+                <li>Hard mode has extra shuffles for challenge!</li>
+            </ul>
+        </div>
+    </div>
+
+    <script>
+        let canvas, ctx, gridSize = 3, tileSize, tiles = [], emptyPos = {x: 2, y: 2}, gameStarted = false, timer = 0, moves = 0, interval, bestTimes = {easy: Infinity, medium: Infinity, hard: Infinity};
+
+        function init() {
+            canvas = document.getElementById('puzzle-canvas');
+            ctx = canvas.getContext('2d');
+            updateGridSize();
+            loadBestTimes();
+            addEventListeners();
+        }
+
+        function updateGridSize() {
+            if (gridSize === 3) tileSize = 400 / 3;
+            else if (gridSize === 4) tileSize = 400 / 4;
+            else tileSize = 400 / 5;
+            tiles = [];
+            for (let i = 0; i < gridSize * gridSize - 1; i++) {
+                tiles.push({id: i + 1, x: (i % gridSize) * tileSize, y: Math.floor(i / gridSize) * tileSize});
+            }
+            emptyPos = {x: (gridSize - 1) * tileSize, y: (gridSize - 1) * tileSize};
+        }
+
+        function addEventListeners() {
+            document.querySelectorAll('.mode-select').forEach(btn => {
+                btn.addEventListener('click', (e) => {
+                    gridSize = parseInt(e.target.dataset.mode === 'easy' ? 3 : e.target.dataset.mode === 'medium' ? 4 : 5);
+                    updateGridSize();
+                    resetGame();
+                    drawPuzzle();
+                    document.getElementById('best-time').textContent = `Best Time: ${formatTime(bestTimes[e.target.dataset.mode])} (${e.target.dataset.mode.charAt(0).toUpperCase() + e.target.dataset.mode.slice(1)})`;
+                });
+            });
+
+            document.getElementById('start-btn').addEventListener('click', startGame);
+            document.getElementById('reset-btn').addEventListener('click', resetGame);
+            document.getElementById('play-again').addEventListener('click', resetGame);
+            canvas.addEventListener('click', handleClick);
+        }
+
+        function resetGame() {
+            clearInterval(interval);
+            gameStarted = false;
+            timer = 0;
+            moves = 0;
+            updateStats();
+            document.getElementById('win-message').style.display = 'none';
+            document.getElementById('reset-btn').disabled = true;
+            document.getElementById('start-btn').disabled = false;
+            document.querySelectorAll('.mode-select').forEach(btn => btn.disabled = false);
+            drawPuzzle();
+        }
+
+        function startGame() {
+            if (gameStarted) return;
+            gameStarted = true;
+            document.getElementById('reset-btn').disabled = false;
+            document.getElementById('start-btn').disabled = true;
+            document.querySelectorAll('.mode-select').forEach(btn => btn.disabled = true);
+            shuffleTiles();
+            interval = setInterval(() => {
+                timer++;
+                updateStats();
+            }, 1000);
+        }
+
+        function shuffleTiles() {
+            // Shuffling with more iterations for harder modes
+            const shuffleCount = gridSize === 5 ? 200 : gridSize === 4 ? 100 : 50;
+            for (let i = 0; i < shuffleCount; i++) {
+                const possibleMoves = getPossibleMoves();
+                const randomMove = possibleMoves[Math.floor(Math.random() * possibleMoves.length)];
+                swapTiles(randomMove);
+            }
+        }
+
+        function getPossibleMoves() {
+            const possibleMoves = [];
+            const dx = [0, 0, -1, 1];
+            const dy = [-1, 1, 0, 0];
+            for (let d = 0; d < 4; d++) {
+                const nx = emptyPos.x + dx[d] * tileSize;
+                const ny = emptyPos.y + dy[d] * tileSize;
+                if (nx >= 0 && nx < canvas.width && ny >= 0 && ny < canvas.height) {
+                    possibleMoves.push({x: nx, y: ny});
+                }
+            }
+            return possibleMoves;
+        }
+
+        function swapTiles(target) {
+            tiles.forEach(tile => {
+                if (tile.x === target.x && tile.y === target.y) {
+                    [tile.x, tile.y] = [emptyPos.x, emptyPos.y];
+                }
+            });
+            [emptyPos.x, emptyPos.y] = [target.x, target.y];
+        }
+
+        function handleClick(e) {
+            if (!gameStarted) return;
+            const rect = canvas.getBoundingClientRect();
+            const x = Math.floor((e.clientX - rect.left) / tileSize) * tileSize;
+            const y = Math.floor((e.clientY - rect.top) / tileSize) * tileSize;
+            const emptyX = emptyPos.x;
+            const emptyY = emptyPos.y;
+
+            // Only allow adjacent moves
+            if ((x === emptyX && Math.abs(y - emptyY) === tileSize) || (y === emptyY && Math.abs(x - emptyX) === tileSize)) {
+                tiles.forEach(tile => {
+                    if (tile.x === x && tile.y === y) {
+                        [tile.x, tile.y] = [emptyX, emptyY];
+                    }
+                });
+                [emptyPos.x, emptyPos.y] = [x, y];
+                moves++;
+                updateStats();
+                drawPuzzle();
+
+                if (checkWin()) {
+                    winGame();
+                }
+            }
+        }
+
+        function drawPuzzle() {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            tiles.forEach(tile => {
+                const colors = ['#FF6B6B', '#4ECDC4', '#45B7D1', '#FFA07A', '#98D8C8', '#F06292', '#AED581', '#FFD54F', '#BA68C8', '#81C784', '#64B5F6', '#F48FB1', '#DCE775', '#FF7043'];
+                ctx.fillStyle = colors[tile.id - 1 % colors.length];
+                ctx.fillRect(tile.x, tile.y, tileSize, tileSize);
+                ctx.strokeStyle = '#fff';
+                ctx.lineWidth = 2;
+                ctx.strokeRect(tile.x, tile.y, tileSize, tileSize);
+                ctx.fillStyle = '#000';
+                ctx.font = `${tileSize / 4}px Arial`;
+                ctx.textAlign = 'center';
+                ctx.fillText(tile.id, tile.x + tileSize / 2, tile.y + tileSize / 2);
+            });
+        }
+
+        function checkWin() {
+            let correct = true;
+            tiles.forEach((tile, i) => {
+                if (!(tile.x === (i % gridSize) * tileSize && tile.y === Math.floor(i / gridSize) * tileSize)) {
+                    correct = false;
+                }
+            });
+            return correct;
+        }
+
+        function winGame() {
+            clearInterval(interval);
+            const mode = gridSize === 3 ? 'easy' : gridSize === 4 ? 'medium' : 'hard';
+            if (timer < bestTimes[mode]) {
+                bestTimes[mode] = timer;
+                localStorage.setItem('bestTimes', JSON.stringify(bestTimes));
+                document.getElementById('best-time').textContent = `Best Time: ${formatTime(timer)} (${mode.charAt(0).toUpperCase() + mode.slice(1)})`;
+            }
+            document.getElementById('final-time').textContent = formatTime(timer);
+            document.getElementById('final-moves').textContent = moves;
+            document.getElementById('win-message').style.display = 'block';
+        }
+
+        function updateStats() {
+            document.getElementById('timer').textContent = `Time: ${formatTime(timer)}`;
+            document.getElementById('moves').textContent = `Moves: ${moves}`;
+        }
+
+        function formatTime(sec) {
+            if (sec === Infinity) return '--:--';
+            const m = Math.floor(sec / 60);
+            const s = sec % 60;
+            return `${m < 10 ? '0' : ''}${m}:${s < 10 ? '0' : ''}${s}`;
+        }
+
+        function loadBestTimes() {
+            const saved = localStorage.getItem('bestTimes');
+            if (saved) {
+                bestTimes = JSON.parse(saved);
+                document.getElementById('best-time').textContent = `Best Time: ${formatTime(bestTimes.easy)} (Easy)`;
+            }
+        }
+
+        init();
+    </script>
+</body>
+</html>
+</content>
+</create_file>
